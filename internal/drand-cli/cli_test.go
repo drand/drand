@@ -1504,4 +1504,11 @@ func TestMetricsForPeer(t *testing.T) {
 	require.Contains(t, string(out), "dkg_leader")
 	require.Contains(t, string(out), "outgoing_connection_state")
 	require.GreaterOrEqual(t, len(out), 512)
+
+	// addresses outside the group are refused without being dialed
+	args = []string{"--no-progress-meter", "-o", "/dev/null", "-w", "%{http_code}",
+		"127.0.0.1:" + instances[0].metrics + "/peer/127.0.0.1:1/metrics"}
+	out, err = exec.Command("curl", args...).CombinedOutput()
+	require.NoError(t, err, "Error: ", string(out))
+	require.Equal(t, "404", string(out))
 }
