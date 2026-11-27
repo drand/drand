@@ -354,9 +354,29 @@ func (dd *DrandDaemon) LoadBeaconsFromDisk(ctx context.Context, metricsFlag stri
 	}
 
 	// Start metrics server
-	_ = metrics.Start(dd.log, metricsFlag, pprof.WithProfile(), dd.privGateway.MetricsClient)
+	_ = metrics.Start(dd.log, metricsFlag, pprof.WithProfile(), dd.privGateway.MetricsClient, dd.isGroupMember)
 
 	return nil
+}
+
+// isGroupMember reports whether addr is the address of a node in the current group of any beacon.
+func (dd *DrandDaemon) isGroupMember(addr string) bool {
+	dd.state.RLock()
+	defer dd.state.RUnlock()
+	for _, bp := range dd.beaconProcesses {
+		bp.state.RLock()
+		group := bp.group
+		bp.state.RUnlock()
+		if group == nil {
+			continue
+		}
+		for _, node := range group.Nodes {
+			if node.Address() == addr {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (dd *DrandDaemon) LoadBeaconFromDisk(ctx context.Context, beaconID string) (*BeaconProcess, error) {

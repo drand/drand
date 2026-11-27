@@ -380,7 +380,8 @@ type Client interface {
 }
 
 // Start starts a prometheus metrics server with debug endpoints. If metricsBind is 0 it will use an available port.
-func Start(logger log.Logger, metricsBind string, pprof http.Handler, cli Client) net.Listener {
+// The /peer/<address> endpoint only fetches metrics from addresses for which isPeer returns true.
+func Start(logger log.Logger, metricsBind string, pprof http.Handler, cli Client, isPeer func(addr string) bool) net.Listener {
 	logger.Infow("metrics starting", "desired_port", metricsBind)
 
 	metricsBound.Do(func() {
@@ -402,7 +403,7 @@ func Start(logger log.Logger, metricsBind string, pprof http.Handler, cli Client
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(PrivateMetrics, promhttp.HandlerOpts{Registry: PrivateMetrics}))
 
-	mux.Handle("/peer/", newRemotePeerHandler(logger, cli))
+	mux.Handle("/peer/", newRemotePeerHandler(logger, cli, isPeer))
 
 	if pprof != nil {
 		mux.Handle("/debug/pprof/", pprof)
@@ -420,18 +421,19 @@ func Start(logger log.Logger, metricsBind string, pprof http.Handler, cli Client
 	return l
 }
 
-// remotePeerHandler is a structure that handles all peers that
-// this node is connected to regardless of which group they are a part of.
+// remotePeerHandler proxies the metrics of the peers accepted by isPeer.
 type remotePeerHandler struct {
 	log    log.Logger
 	client Client
+	isPeer func(addr string) bool
 }
 
 // newRemotePeerHandler creates a new remotePeerHandler from a MetricsClient
-func newRemotePeerHandler(logger log.Logger, cli Client) *remotePeerHandler {
+func newRemotePeerHandler(logger log.Logger, cli Client, isPeer func(addr string) bool) *remotePeerHandler {
 	return &remotePeerHandler{
 		log:    logger,
 		client: cli,
+		isPeer: isPeer,
 	}
 }
 
@@ -441,6 +443,12 @@ func (l *remotePeerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	addr := strings.Replace(r.URL.Path, "/peer/", "", 1)
 	if index := strings.Index(addr, "/"); index != -1 {
 		addr = addr[:index]
+	}
+
+	// Without this check, anyone reaching the metrics port can make the node dial arbitrary addresses.
+	if !l.isPeer(addr) {
+		http.Error(w, "not a member of any group of this node", http.StatusNotFound)
+		return
 	}
 
 	metrics, err := l.client.GetMetrics(r.Context(), addr)
