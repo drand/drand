@@ -553,7 +553,7 @@ func csvPrint(c *cli.Context, tag string, entry *drand.DKGEntry) {
 		entry.Timeout.AsTime().String(),
 		entry.GenesisTime.AsTime().String(),
 		hex.EncodeToString(entry.GenesisSeed),
-		entry.Leader.Address,
+		leaderAddress(entry),
 	)
 	if err != nil {
 		_, _ = fmt.Fprintln(out, "error")
@@ -575,6 +575,15 @@ type printModel struct {
 	Accepted    string
 	Rejected    string
 	FinalGroup  string
+}
+
+// leaderAddress is empty for a state migrated from a group file: its leader is only the group's first node,
+// recognizable by its missing signature, and never led any DKG.
+func leaderAddress(entry *drand.DKGEntry) string {
+	if len(entry.GetLeader().GetSignature()) == 0 {
+		return ""
+	}
+	return entry.GetLeader().GetAddress()
 }
 
 func formatAddresses(arr []*drand.Participant) string {
@@ -665,7 +674,7 @@ func convert(entry *drand.DKGEntry) printModel {
 		Timeout:     entry.Timeout.AsTime().Format(time.RFC3339),
 		GenesisTime: entry.GenesisTime.AsTime().Format(time.RFC3339),
 		GenesisSeed: hex.EncodeToString(entry.GenesisSeed),
-		Leader:      entry.Leader.Address,
+		Leader:      leaderAddress(entry),
 		Joining:     formatAddresses(addCheckmarks(entry.Joining, entry)),
 		Remaining:   formatAddresses(addCheckmarks(entry.Remaining, entry)),
 		Leaving:     formatAddresses(entry.Leaving),
