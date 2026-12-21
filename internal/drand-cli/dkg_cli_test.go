@@ -52,6 +52,20 @@ func TestDKGPrintModelConversion(t *testing.T) {
 	require.Equal(t, "[\n\talice,\n\tbob,\n\tcarol,\n]", printModel.FinalGroup)
 }
 
+func TestDKGPrintModelHidesUnsignedLeader(t *testing.T) {
+	migrated := NewParticipant("alice")
+	migrated.Signature = nil
+	entry := drand.DKGEntry{
+		State:       uint32(dkg.Complete),
+		Epoch:       1,
+		Timeout:     timestamppb.Now(),
+		GenesisTime: timestamppb.Now(),
+		Leader:      migrated,
+		Joining:     []*drand.Participant{migrated},
+	}
+	require.Empty(t, convert(&entry).Leader)
+}
+
 func TestNilDoesntPanic(t *testing.T) {
 	require.Equal(t, convert(nil), printModel{})
 }
@@ -61,7 +75,8 @@ func NewParticipant(name string) *drand.Participant {
 	k, _ := key.NewKeyPair(name, sch)
 	pk, _ := k.Public.Key.MarshalBinary()
 	return &drand.Participant{
-		Address: name,
-		Key:     pk,
+		Address:   name,
+		Key:       pk,
+		Signature: k.Public.Signature,
 	}
 }
