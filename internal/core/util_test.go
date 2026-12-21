@@ -554,7 +554,16 @@ func (d *DrandTestScenario) RunReshareWithHooks(t *testing.T, remainingNodes, jo
 		}
 	}
 
-	err := leader.dkgRunner.StartReshare(threshold, int(d.catchupPeriod.Seconds()), joiners, remainers, []*drand.Participant{})
+	status, err := leader.daemon.DKGStatus(context.Background(), &drand.DKGStatusRequest{BeaconID: d.beaconID})
+	if err != nil {
+		return nil, err
+	}
+	if status.Complete == nil {
+		return nil, errors.New("cannot reshare before a DKG has completed")
+	}
+	nextEpoch := status.Complete.Epoch + 1
+
+	err = leader.dkgRunner.StartReshare(threshold, int(d.catchupPeriod.Seconds()), joiners, remainers, []*drand.Participant{})
 	if err != nil {
 		return nil, err
 	}
@@ -595,7 +604,7 @@ func (d *DrandTestScenario) RunReshareWithHooks(t *testing.T, remainingNodes, jo
 	}
 
 	// we wait up to 100 seconds for it to finish (or for the leader to get evicted)
-	groupFile, err := d.WaitForDKG(t, leader, 2, 120)
+	groupFile, err := d.WaitForDKG(t, leader, nextEpoch, 120)
 	if err != nil {
 		return nil, err
 	}

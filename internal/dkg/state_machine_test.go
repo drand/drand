@@ -276,6 +276,26 @@ func TestProposalValidation(t *testing.T) {
 			expected: ErrInvalidEpoch,
 		},
 		{
+			name: "a state migrated from a group file accepts any higher epoch",
+			state: func() *DBState {
+				details := NewCompleteDKGEntry(t, beaconID, Complete, alice, bob)
+				details.Leader = &drand.Participant{Address: alice.Address, Key: alice.Key}
+				return details
+			}(),
+			terms:    NewValidProposal(beaconID, 5, alice, bob),
+			expected: nil,
+		},
+		{
+			name: "a state migrated from a group file still rejects a roster that doesn't match its group",
+			state: func() *DBState {
+				details := NewCompleteDKGEntry(t, beaconID, Complete, alice, bob, carol)
+				details.Leader = &drand.Participant{Address: alice.Address, Key: alice.Key}
+				return details
+			}(),
+			terms:    NewValidProposal(beaconID, 5, alice, carol),
+			expected: ErrMissingNodesInProposal,
+		},
+		{
 			name: "proposed epoch less than the current epoch returns an error",
 			state: func() *DBState {
 				details := NewCompleteDKGEntry(t, beaconID, Complete, alice, bob)

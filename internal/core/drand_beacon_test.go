@@ -318,6 +318,65 @@ func TestMigrateMissingDKGDatabase(t *testing.T) {
 	require.NotNil(t, status2.Complete)
 }
 
+// TestRemainerAfterDKGDatabaseLoss reproduces a node that loses its DKG database after a few reshares:
+// on restart, the daemon migrates it from its group file at epoch 1, while the network is further along.
+func TestRemainerAfterDKGDatabaseLoss(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping slow test in short mode.")
+	}
+	const nodeCount = 3
+	const thr = 2
+	const period = 1 * time.Second
+	sleepDuration := 100 * time.Millisecond
+
+	ts := NewDrandTestScenario(t, nodeCount, thr, period, t.Name(), clockwork.NewFakeClockAt(time.Now()))
+	group, err := ts.RunDKG(t)
+	require.NoError(t, err)
+	ts.SetMockClock(t, group.GenesisTime)
+	ts.AdvanceMockClock(t, period)
+	time.Sleep(sleepDuration)
+
+	_, err = ts.RunReshare(t, ts.clock.Now().Add(3*period), ts.nodes, nil)
+	require.NoError(t, err)
+
+	// the node losing its DKG database is not the leader, as the leader of RunReshare is the first node
+	node := ts.nodes[2]
+	require.NoError(t, os.Remove(path.Join(node.daemon.opts.configFolder, dkg.BoltFileName)))
+	dkgStore, err := dkg.NewDKGStore(node.daemon.opts.configFolder)
+	require.NoError(t, err)
+	node.daemon.dkg = dkg.NewDKGProcess(
+		dkgStore,
+		node.daemon,
+		node.daemon.completedDKGs,
+		node.daemon.privGateway.DKGClient,
+		node.daemon.privGateway.ProtocolClient,
+		dkg.Config{
+			TimeBetweenDKGPhases: node.daemon.opts.dkgPhaseTimeout,
+			KickoffGracePeriod:   node.daemon.opts.dkgKickoffGracePeriod,
+		},
+		node.daemon.log,
+	)
+
+	// same as what the daemon does on startup when the DKG database is empty but a group file exists
+	diskGroup, err := node.drand.store.LoadGroup()
+	require.NoError(t, err)
+	diskShare, err := node.drand.store.LoadShare()
+	require.NoError(t, err)
+	require.NoError(t, node.daemon.dkg.Migrate(ts.beaconID, diskGroup, diskShare))
+
+	status, err := node.daemon.DKGStatus(context.Background(), &pdkg.DKGStatusRequest{BeaconID: ts.beaconID})
+	require.NoError(t, err)
+	require.Equal(t, uint32(1), status.Complete.Epoch)
+
+	group, err = ts.RunReshare(t, ts.clock.Now().Add(3*period), ts.nodes, nil)
+	require.NoError(t, err)
+	require.Len(t, group.Nodes, nodeCount)
+
+	status, err = node.daemon.DKGStatus(context.Background(), &pdkg.DKGStatusRequest{BeaconID: ts.beaconID})
+	require.NoError(t, err)
+	require.Equal(t, uint32(3), status.Complete.Epoch)
+}
+
 func TestMigrateOldGroupFileWithLeavers(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping slow test in short mode.")
