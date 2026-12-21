@@ -858,11 +858,18 @@ func validateEpoch(currentState *DBState, terms *drand.ProposalTerms) error {
 	}
 
 	// if we have some leftover state after having left the network, we can accept higher epochs
-	if terms.Epoch > currentState.Epoch+1 && (currentState.State != Left && currentState.State != Fresh) {
+	if terms.Epoch > currentState.Epoch+1 && (currentState.State != Left && currentState.State != Fresh) && !migratedFromGroupFile(currentState) {
 		return ErrInvalidEpoch
 	}
 
 	return nil
+}
+
+// migratedFromGroupFile reports whether the state was rebuilt by MigrateFromGroupfile, e.g. by a daemon restarting
+// with a group file but no DKG database. Such a state is always at epoch 1, whatever the network's epoch, so it
+// must accept any higher one. The roster is still checked against its group in validateReshareForRemainers.
+func migratedFromGroupFile(d *DBState) bool {
+	return d.Epoch == 1 && d.State == Complete && d.Leader != nil && d.Leader.Signature == nil
 }
 
 func validateFirstEpoch(terms *drand.ProposalTerms) error {
